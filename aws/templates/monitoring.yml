@@ -1,0 +1,141 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudWatch Logs and Monitoring for Healthcare MVP'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: production
+    AllowedValues:
+      - production
+      - staging
+      - development
+
+Resources:
+  # ECS Task Log Group
+  ECSLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/ecs/healthcare-mvp-${Environment}'
+      RetentionInDays: 14
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Application
+          Value: healthcare-mvp
+
+  # CodeBuild Log Group
+  CodeBuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/codebuild/healthcare-mvp-${Environment}'
+      RetentionInDays: 7
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Application
+          Value: healthcare-mvp
+
+  # SNS Topic for Alerts
+  AlertSNSTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'healthcare-mvp-alerts-${Environment}'
+      DisplayName: !Sub 'Healthcare MVP Alerts - ${Environment}'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+
+  # Alarm: High CPU
+  HighCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'healthcare-mvp-high-cpu-${Environment}'
+      AlarmDescription: 'Alert when CPU utilization exceeds 80%'
+      MetricName: CPUUtilization
+      Namespace: AWS/ECS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: ClusterName
+          Value: !Sub 'healthcare-mvp-${Environment}'
+        - Name: ServiceName
+          Value: !Sub 'healthcare-mvp-${Environment}'
+      AlarmActions:
+        - !Ref AlertSNSTopic
+      TreatMissingData: notBreaching
+
+  # Alarm: High Memory
+  HighMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'healthcare-mvp-high-memory-${Environment}'
+      AlarmDescription: 'Alert when Memory utilization exceeds 85%'
+      MetricName: MemoryUtilization
+      Namespace: AWS/ECS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: ClusterName
+          Value: !Sub 'healthcare-mvp-${Environment}'
+        - Name: ServiceName
+          Value: !Sub 'healthcare-mvp-${Environment}'
+      AlarmActions:
+        - !Ref AlertSNSTopic
+      TreatMissingData: notBreaching
+
+  # Alarm: Target Response Time
+  TargetResponseTimeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'healthcare-mvp-response-time-${Environment}'
+      AlarmDescription: 'Alert when ALB target response time exceeds 1 second'
+      MetricName: TargetResponseTime
+      Namespace: AWS/ApplicationELB
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 1
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Sub 'app/healthcare-mvp-${Environment}'
+      AlarmActions:
+        - !Ref AlertSNSTopic
+      TreatMissingData: notBreaching
+
+  # Alarm: 5XX Errors from ALB
+  Alb5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'healthcare-mvp-alb-5xx-${Environment}'
+      AlarmDescription: 'Alert when ALB generates 5XX errors'
+      MetricName: HTTPCode_Target_5XX_Count
+      Namespace: AWS/ApplicationELB
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Sub 'app/healthcare-mvp-${Environment}'
+      AlarmActions:
+        - !Ref AlertSNSTopic
+      TreatMissingData: notBreaching
+
+Outputs:
+  ECSLogGroupName:
+    Description: ECS Log Group Name
+    Value: !Ref ECSLogGroup
+
+  AlertSNSTopicArn:
+    Description: Alert SNS Topic ARN
+    Value: !Ref AlertSNSTopic
+    Export:
+      Name: !Sub '${AWS::StackName}-Alert-Topic'
